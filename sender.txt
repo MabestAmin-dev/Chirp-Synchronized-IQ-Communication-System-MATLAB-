@@ -1,0 +1,39 @@
+function x = sender(xI, xQ)
+    % Konstanter
+    f1 = 130e3;
+    f2 = 150e3;
+    M = 20; 
+    fc = (f1 + f2) / 2; 
+    fn = 400e3 / 2;
+    Ts = 1 / 400e3;
+    
+    xI = upsample(xI, M)*M;
+    xQ = upsample(xQ, M)*M;
+
+    % Skapa en lista med tidsvärden.
+    t = 0:Ts:(5-Ts);
+    
+    % LP-filter med 100 poler.
+    N = 100;
+    F0 = 1/M;
+    [b, a] = fir1(N, F0);
+
+    xI = filter(b, a, [xI;zeros(N/2,1)]);
+    xQ = filter(b, a, [xQ;zeros(N/2,1)]);
+
+    xI = xI(N/2+1:end);
+    xQ = xQ(N/2+1:end);
+
+    xI = xI*M;
+    xQ = xQ*M;
+    
+    % IQ-modelering
+    x = xI .* cos(2*pi*fc*t).' - xQ .* sin(2*pi*fc*t).';
+    
+    % Skapa en sändarchirp
+    chirp_t = 0:Ts:(1-Ts);
+    sender_chirp = chirp(chirp_t, (f1+10000), 1 , (f2-10000));
+
+    x = [sender_chirp x']';
+
+end

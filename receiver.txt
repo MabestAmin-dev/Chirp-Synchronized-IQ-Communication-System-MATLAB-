@@ -1,0 +1,82 @@
+function [zI, zQ, A, tau] = receiver(y)
+
+    % Konstanter
+    f1 = 130e3; % 130 kHz
+    f2 = 150e3; % 150 kHz
+    M = 20; % 20
+    fc = (f1 + f2) / 2; % Bärfrekvensen
+    fn = 400e3 / 2; % Nyquistfrekvensen
+    Ts = 1 / 400e3;
+    F0 = 1 / M;
+
+    % Skapa tidsvektor
+    t = 0:Ts:(5-Ts);
+
+    % Filtrera ut frekvensband med BP-filter.
+    N = 100;
+    % Plocka smalare band för att undvika störningar från andra band.
+    Wn = [(f1+100)/fn (f2-100)/fn];
+    [b, a] = fir1(N, Wn, "bandpass");
+    y = filter(b, a, y);
+
+    % Flytta inledande nollor till slutet
+    y = y([N/2+1:end 1:N/2]);
+    
+    % Skapa en likadan chirp som i sender.
+    chirp_t = 0:Ts:(1-Ts);
+    receiver_chirp = chirp(chirp_t, (f1+10000), 1 , (f2-10000));
+    
+    % Korskorrelera inkomande signal med lokal chirp.
+    [correlation, lags] = xcorr(y, receiver_chirp);
+    
+    % Hitta delay med hjälp av korrelationen
+    [~, delay] = max(abs(correlation));
+    signal_delay = lags(delay);
+    % Gör om tau signal_delay till us
+    tau = (signal_delay / 400e3)*1e6;
+    
+    % Plocka ut den skickade chirpen
+    sender_chirp = y(signal_delay + 1:400e3 + signal_delay);
+
+    % Ta normen på signalerna så att de går att jämnföra
+    sender_chirp = norm(sender_chirp);
+    receiver_chirp = norm(receiver_chirp);
+    abs_A = round(sender_chirp / receiver_chirp, 1);
+
+    % Kolla om amplitudskalningen är positiv eller negativ
+    max_amp = max(correlation);
+    min_amp = min(correlation);
+
+    if abs(max_amp) >= abs(min_amp)
+        A = abs_A;
+    else
+        A = abs_A*(-1);
+    end
+    
+    % Använd tau och A för att fixa signalen.
+    y = y([signal_delay+1:end 1:signal_delay]) / A;
+
+    % Ta bort chirp-signalen från y
+    y = y(400e3+1:5*400e3+400e3);
+
+    % I/Q demodulering
+    zI =  2 * y .* cos(2*pi*fc*t)';
+    zQ = -2 * y .* sin(2*pi*fc*t)';
+
+    % Skapa LP-filter
+    N = 100;        
+    [b, a] = fir1(N, F0);
+
+    % LP-filtrera signalerna
+    zI = filter(b, a, [zI;zeros(N/2,1)]);
+    zQ = filter(b, a, [zQ;zeros(N/2,1)]);
+
+    zI = zI(N/2+1:end);
+    zQ = zQ(N/2+1:end);
+
+    % Nedsampla signalerna tillbaka till ursprungsfrekvensen.
+    % Återställ den signalenergin som lades till vid uppsampling
+    zI = downsample(zI, M)/M;
+    zQ = downsample(zQ, M)/M;
+
+end
